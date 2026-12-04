@@ -2,6 +2,8 @@
 
 A native SwiftUI iPhone app for tracking bike rides, Strava-style, with Apple Music built in.
 
+> **No Mac?** There's also a website version in [`web/`](web/README.md) that runs in Safari and installs to your home screen.
+
 ## Features
 
 **Record**

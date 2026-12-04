@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Velo Bike Tracker</title>
+<meta name="theme-color" content="#ff5a1f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Velo">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/* VOICE everyday sport: a tool you glance at mid-ride, loud numbers, quiet chrome
+   IDEA a handlebar bike computer: one huge reading, a grid of data fields, hard buttons
+   PICTURE the live map with the route drawn in orange, filling the top of the screen
+   COLOUR white / #121212 ground, ink, safety orange #ff5a1f leads, asphalt greys support
+   TYPE Barlow Condensed for readings (race-number lettering) + Barlow for text
+   LAYOUT phone: map over data panel over tab bar; wide: map left, panel right */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121212);--ink:light-dark(#16130f,#f4f1ec);--mute:light-dark(#6b645c,#a59d93);--line:light-dark(#e7e2db,#2b2825);--card:light-dark(#f5f2ee,#1d1b19);--or:#ff5a1f;--ord:light-dark(#d9420c,#ff7a45);--map:light-dark(#e9e6e1,#1a1918);--grid:light-dark(#dcd8d2,#242220)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--or);outline-offset:2px}
+.num{font-family:"Barlow Condensed",Barlow,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+#app{height:100%;display:grid;grid-template-rows:minmax(0,1fr) auto}
+.view{display:none;height:100%;overflow:auto;overscroll-behavior:contain}
+.view.on{display:block}
+#ride.on{display:grid;grid-template-rows:minmax(180px,1fr) auto;overflow:hidden}
+.pad{padding:calc(env(safe-area-inset-top,0px) + 20px) max(16px,env(safe-area-inset-right,0px)) 28px max(16px,env(safe-area-inset-left,0px));max-width:860px;margin:0 auto}
+h1{font:800 clamp(32px,7vw,44px)/1.05 "Barlow Condensed",sans-serif;letter-spacing:-.01em;margin:0 0 16px}
+h2{font:700 18px/1.2 Barlow,sans-serif;margin:0 0 12px}
+.mute{color:var(--mute)}
+/* map */
+.mapbox{position:relative;background:var(--map)}
+#map,#dmap{position:absolute;inset:0}
+.msvg{position:absolute;inset:0;width:100%;height:100%;display:none}
+.nomap .msvg{display:block}
+.leaflet-container,.msvg{background:var(--map) repeating-linear-gradient(0deg,transparent 0 47px,var(--grid) 47px 48px),repeating-linear-gradient(90deg,transparent 0 47px,var(--grid) 47px 48px);font:13px Barlow,sans-serif}
+.over{position:absolute;z-index:500;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top,0px) + 12px) 14px 0;display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;pointer-events:none}
+.over>*{pointer-events:auto}
+.mark{font:800 22px/1 "Barlow Condensed",sans-serif;background:var(--bg);padding:8px 12px;border-radius:10px;box-shadow:0 1px 4px #0003}
+.mark b{color:var(--or)}
+.chip{font-weight:700;font-size:13px;padding:7px 11px;border-radius:99px;background:var(--bg);box-shadow:0 1px 4px #0003;white-space:nowrap}
+.chip.rec{background:#e5262b;color:#fff}.chip.pau{background:#5d5852;color:#fff}.chip.auto{background:#ffd23f;color:#16130f}
+.locbtn{position:absolute;z-index:500;right:14px;bottom:14px;width:46px;height:46px;border-radius:50%;border:0;background:var(--bg);box-shadow:0 1px 6px #0004;display:grid;place-items:center}
+.locbtn.follow{color:var(--or)}
+.banner{flex-basis:100%;background:var(--bg);border-left:4px solid var(--or);border-radius:10px;padding:10px 12px;font-size:14px;box-shadow:0 1px 4px #0003;max-width:520px}
+/* panel */
+.panel{padding:14px max(16px,env(safe-area-inset-right,0px)) 14px max(16px,env(safe-area-inset-left,0px));border-top:1px solid var(--line);background:var(--bg);display:grid;gap:12px}
+.hero{text-align:center;line-height:.9}
+.hero .num{font-size:clamp(76px,24vw,124px);font-weight:800;letter-spacing:-.02em}
+.lab{font-size:13px;font-weight:600;color:var(--mute)}
+.fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.f{padding:8px 6px;text-align:center;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+.f:nth-child(3n){border-right:0}.f:nth-last-child(-n+3){border-bottom:0}
+.f .num{display:block;font-size:clamp(24px,7vw,32px);font-weight:600;line-height:1.1}
+.f small{font-size:13px;color:var(--mute);font-weight:500}
+.ctl{display:flex;gap:10px}
+.big{flex:1;border:0;border-radius:99px;min-height:58px;font-weight:700;font-size:19px;color:#fff;background:var(--or);display:flex;align-items:center;justify-content:center;gap:8px;transition:transform .15s}
+.big:active{transform:scale(.97)}
+.big.grey{background:#5d5852}.big.go{background:#1f9d55}
+.big.ghost{background:transparent;color:var(--ink);border:2px solid var(--line);flex:0 0 auto;padding:0 18px;font-size:16px}
+/* music */
+.music{border:1px solid var(--line);border-radius:14px;padding:10px;display:grid;gap:8px}
+.mrow{display:flex;align-items:center;gap:10px}
+.mart{width:40px;height:40px;border-radius:9px;background:linear-gradient(135deg,#fa586a,#e5262b);display:grid;place-items:center;flex:none;color:#fff}
+.mtxt{flex:1;line-height:1.25}
+.mtxt b{display:block;font-size:15px}.mtxt span{font-size:13px;color:var(--mute)}
+.lnk{font-weight:700;color:var(--ord);text-decoration:none;background:none;border:0;padding:8px 4px;font-size:14px;white-space:nowrap}
+.music iframe{width:100%;height:175px;border:0;border-radius:10px;background:var(--card)}
+.inp{width:100%;min-height:44px;font-size:16px;padding:8px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg)}
+/* tabs */
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);background:var(--bg);padding-bottom:env(safe-area-inset-bottom,0px)}
+.tabs button{border:0;background:none;min-height:56px;display:grid;justify-items:center;align-content:center;gap:2px;font-size:12px;font-weight:600;color:var(--mute)}
+.tabs button[aria-current=page]{color:var(--or)}
+.tabs svg{width:24px;height:24px}
+/* lists & cards */
+.card{background:var(--card);border-radius:16px;padding:16px;margin-bottom:14px}
+.row{display:flex;gap:14px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line);width:100%;background:none;border-left:0;border-right:0;border-top:0;text-align:left}
+.thumb{width:68px;height:68px;flex:none;border-radius:12px;background:color-mix(in srgb,var(--or) 12%,transparent)}
+.rt{font-weight:700;font-size:17px}
+.rs{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px;color:var(--mute)}
+.rs b{color:var(--ink);font-weight:600}
+.empty{text-align:center;padding:48px 16px}
+.empty svg{width:120px;height:80px;color:var(--or)}
+.tot{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;text-align:center}
+.tot .num{display:block;font-size:26px;font-weight:600;line-height:1.1}
+.bars{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:5px;align-items:end;height:150px;margin-top:6px}
+.bar{background:var(--or);border-radius:4px 4px 0 0;min-height:2px;position:relative}
+.bar.cur{background:var(--ord)}
+.bx span:last-child{text-align:right;white-space:nowrap;direction:rtl}
+.bx{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:5px;font-size:13px;color:var(--mute);text-align:center;margin-top:4px}
+.rec{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
+.rec:last-child{border:0}
+.rec .num{font-size:20px;font-weight:600}
+/* detail */
+#detail{position:fixed;inset:0;z-index:1000;background:var(--bg);overflow:auto;display:none}
+#detail.on{display:block}
+.dtop{position:sticky;top:0;z-index:600;display:flex;justify-content:space-between;align-items:center;padding:calc(env(safe-area-inset-top,0px) + 8px) 12px 8px;background:var(--bg);border-bottom:1px solid var(--line)}
+.dmapbox{position:relative;height:clamp(240px,40vh,380px);border-radius:16px;overflow:hidden;background:var(--map)}
+.dname{font:800 clamp(30px,7vw,40px)/1.05 "Barlow Condensed",sans-serif;border:0;background:none;width:100%;padding:0;margin:16px 0 2px}
+.dgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 10px}
+.dgrid .num{display:block;font-size:30px;font-weight:600;line-height:1.1}
+.fig{position:relative;height:180px}
+.fig svg{position:absolute;inset:0;width:100%;height:100%}
+.fig text{font:13px Barlow,sans-serif;fill:var(--mute)}
+.btns{display:flex;flex-wrap:wrap;gap:10px}
+.btn{min-height:44px;padding:0 16px;border-radius:99px;border:1.5px solid var(--line);background:var(--bg);font-weight:700}
+.btn.pri{background:var(--or);border-color:var(--or);color:#fff}
+.btn.del{color:#d1242f}
+/* prefs */
+.set{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.set:last-child{border:0}
+.seg{display:inline-flex;border:1.5px solid var(--line);border-radius:99px;padding:3px}
+.seg button{border:0;background:none;border-radius:99px;min-height:38px;padding:0 14px;font-weight:600}
+.seg button[aria-pressed=true]{background:var(--or);color:#fff}
+.sw{appearance:none;width:52px;height:32px;border-radius:99px;background:var(--line);position:relative;flex:none;transition:background .2s;margin:0}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0004;transition:left .2s}
+.sw:checked{background:var(--or)}.sw:checked::after{left:23px}
+.wt{width:110px;text-align:right}
+/* sheet */
+.scrim{position:fixed;inset:0;z-index:2000;background:#0007;display:none;align-items:flex-end;justify-content:center}
+.scrim.on{display:flex}
+.sheet{background:var(--bg);width:100%;max-width:480px;border-radius:20px 20px 0 0;padding:20px 16px calc(env(safe-area-inset-bottom,0px) + 16px);display:grid;gap:10px}
+.sheet .big{flex:none}
+.toast{position:fixed;z-index:3000;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:99px;font-weight:600;font-size:14px;opacity:0;transition:opacity .25s;pointer-events:none;max-width:90vw;text-align:center}
+.toast.on{opacity:1}
+@media(min-width:900px){
+#ride.on{grid-template-columns:minmax(0,1fr) 430px;grid-template-rows:1fr}
+.panel{border-top:0;border-left:1px solid var(--line);overflow:auto;align-content:start;padding-top:calc(env(safe-area-inset-top,0px) + 20px)}
+}
+@media(max-height:700px) and (max-width:899px){.hero .num{font-size:72px}.f .num{font-size:24px}.music iframe{height:120px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <main id="ride" class="view on" aria-label="Ride">
+    <div class="mapbox">
+      <div id="map"></div><svg id="msvg" class="msvg" aria-hidden="true"></svg>
+      <div class="over">
+        <div class="mark">Ve<b>lo</b></div>
+        <div id="status" class="chip">Finding GPS…</div>
+        <div id="gpsmsg" class="banner" hidden></div>
+      </div>
+      <button id="follow" class="locbtn follow" aria-label="Follow my position">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M21 3 3 10.5l7.2 2.3L12.5 20z"/></svg>
+      </button>
+    </div>
+    <section class="panel">
+      <div class="hero"><span id="vSpd" class="num">0.0</span><div class="lab">Speed · <span id="uSpd">km/h</span></div></div>
+      <div class="fields">
+        <div class="f"><span id="vDist" class="num">0.00</span><small>Distance · <span id="uDist">km</span></small></div>
+        <div class="f"><span id="vTime" class="num">0:00</span><small>Moving time</small></div>
+        <div class="f"><span id="vAvg" class="num">0.0</span><small>Avg · <span class="uS">km/h</span></small></div>
+        <div class="f"><span id="vMax" class="num">0.0</span><small>Max · <span class="uS">km/h</span></small></div>
+        <div class="f"><span id="vClimb" class="num">0</span><small>Climb · <span id="uEle">m</span></small></div>
+        <div class="f"><span id="vCal" class="num">0</span><small>Calories</small></div>
+      </div>
+      <div id="music" class="music"></div>
+      <div id="ctl" class="ctl"></div>
+    </section>
+  </main>
+
+  <main id="activities" class="view" aria-label="Activities"><div class="pad"><h1>Activities</h1><div id="list"></div></div></main>
+  <main id="progress" class="view" aria-label="Progress"><div class="pad"><h1>Progress</h1><div id="prog"></div></div></main>
+
+  <main id="prefs" class="view" aria-label="Settings"><div class="pad">
+    <h1>Settings</h1>
+    <div class="card">
+      <div class="set"><span>Units</span><div class="seg" role="group" aria-label="Units"><button id="uKm" type="button">Kilometres</button><button id="uMi" type="button">Miles</button></div></div>
+      <div class="set"><label for="weight">Your weight <span class="mute">(for calories)</span></label><span><input id="weight" class="inp wt num" type="number" inputmode="decimal" min="30" max="400"> <span id="wu" class="mute">kg</span></span></div>
+      <div class="set"><label for="voice">Voice updates every <span id="vu">km</span></label><input id="voice" class="sw" type="checkbox"></div>
+      <div class="set"><label for="wake">Keep screen on while riding</label><input id="wake" class="sw" type="checkbox"></div>
+    </div>
+    <div class="card">
+      <h2>Apple Music</h2>
+      <p class="mute" style="margin:0 0 10px">Paste a link to an Apple Music playlist, album or song (Share → Copy Link in the Music app). It plays right on the Ride screen. Sign in at music.apple.com to hear full tracks, not just previews.</p>
+      <input id="mlink" class="inp" type="url" placeholder="https://music.apple.com/…" autocomplete="off">
+    </div>
+    <div class="card">
+      <h2>Put Velo on your home screen</h2>
+      <p style="margin:0">On iPhone, open this site in <b>Safari</b>, tap <b>Share</b> then <b>Add to Home Screen</b>. It opens full screen like an app and keeps working offline.</p>
+      <p class="mute" style="margin:10px 0 0">Browsers pause GPS when the screen locks, so Velo keeps your screen on during a ride. For tracking in your pocket, use the iPhone app.</p>
+    </div>
+    <div class="card">
+      <h2>Your data</h2>
+      <p class="mute" style="margin:0 0 12px">Rides are saved in this browser only.</p>
+      <div class="btns"><button id="copyAll" class="btn" type="button">Copy all rides (JSON)</button><button id="wipe" class="btn del" type="button">Delete all rides</button></div>
+    </div>
+  </div></main>
+
+  <nav class="tabs" aria-label="Sections">
+    <button data-v="ride" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/></svg>Ride</button>
+    <button data-v="activities" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><circle cx="5.5" cy="16" r="3.5"/><circle cx="18.5" cy="16" r="3.5"/><path d="M5.5 16 9 9h7l2.5 7M9 9l3 7 4-7M8 6h3"/></svg>Activities</button>
+    <button data-v="progress" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="12" width="4" height="9" rx="1"/><rect x="10" y="7" width="4" height="14" rx="1"/><rect x="17" y="3" width="4" height="18" rx="1"/></svg>Progress</button>
+    <button data-v="prefs" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Settings</button>
+  </nav>
+</div>
+
+<section id="detail" aria-label="Ride details">
+  <div class="dtop"><button id="dBack" class="btn" type="button">‹ Back</button><button id="dGpx" class="btn pri" type="button">Export GPX</button></div>
+  <div class="pad" style="padding-top:16px">
+    <div class="dmapbox"><div id="dmap"></div><svg id="dsvg" class="msvg" aria-hidden="true"></svg></div>
+    <input id="dName" class="dname" aria-label="Ride name">
+    <div id="dDate" class="mute"></div>
+    <div class="card" style="margin-top:16px"><div id="dStats" class="dgrid"></div></div>
+    <div class="card"><h2>Speed</h2><div class="fig"><svg id="cSpd"></svg></div></div>
+    <div class="card"><h2>Elevation</h2><div class="fig"><svg id="cEle"></svg></div></div>
+    <div class="btns"><button id="dCopy" class="btn" type="button">Copy GPX</button><button id="dDel" class="btn del" type="button">Delete ride</button></div>
+  </div>
+</section>
+
+<div id="scrim" class="scrim"><div id="sheet" class="sheet" role="dialog" aria-modal="true"></div></div>
+<div id="toast" class="toast" role="status"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+};
+const S = Object.assign({metric: true, weight: 70, voice: true, wake: true, music: ''}, store.get('velo.settings', {}));
+let rides = store.get('velo.rides', []);
+const saveS = () => store.set('velo.settings', S);
+const saveR = () => { if (!store.set('velo.rides', rides)) toast('Storage is full. Export and delete some old rides.'); };
+
+/* ---------- units ---------- */
+const MI = 1609.344;
+const U = {
+  dist: m => { const v = S.metric ? m / 1000 : m / MI; return v >= 100 ? v.toFixed(0) : v.toFixed(2); },
+  du: () => S.metric ? 'km' : 'mi',
+  spdV: v => Math.max(v, 0) * (S.metric ? 3.6 : 2.236936),
+  spd: v => U.spdV(v).toFixed(1),
+  su: () => S.metric ? 'km/h' : 'mph',
+  eleV: m => S.metric ? m : m * 3.28084,
+  ele: m => U.eleV(m).toFixed(0),
+  eu: () => S.metric ? 'm' : 'ft',
+  time: t => { t = Math.max(0, Math.floor(t)); const h = t / 3600 | 0, m = (t % 3600) / 60 | 0, s = t % 60;
+    return h ? `${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}` : `${m}:${String(s).padStart(2,'0')}`; }
+};
+const kcal = (d, t) => { if (t <= 0) return 0; const k = d / t * 3.6;
+  const met = k < 16 ? 4 : k < 19 ? 6.8 : k < 22 ? 8 : k < 25 ? 10 : k < 30 ? 12 : 15.8; return met * S.weight * t / 3600; };
+const hav = (a, b) => { const R = 6371008.8, r = Math.PI / 180, dLa = (b.lat - a.lat) * r, dLo = (b.lon - a.lon) * r;
+  const x = Math.sin(dLa / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); };
+const rideName = t => { const h = new Date(t).getHours();
+  return h >= 5 && h < 12 ? 'Morning Ride' : h >= 12 && h < 17 ? 'Afternoon Ride' : h >= 17 && h < 21 ? 'Evening Ride' : 'Night Ride'; };
+let toastT;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
+function say(text) { if (!S.voice || !('speechSynthesis' in window)) return; try { speechSynthesis.speak(new SpeechSynthesisUtterance(text)); } catch (e) {} }
+
+/* ---------- tracker ---------- */
+const T = {state: 'idle', fix: null};
+let clock = () => Date.now();
+function reset() { Object.assign(T, {pts: [], dist: 0, spd: 0, max: 0, climb: 0, moving: 0, acc: 0, segStart: null, start: null,
+  lastRec: null, eRef: null, lastMove: null, next: 0, auto: false}); }
+reset();
+const elapsed = () => T.acc + (T.segStart ? (clock() - T.segStart) / 1000 : 0);
+const avg = () => T.moving > 0 ? T.dist / T.moving : 0;
+
+function process(f) {
+  if (f.acc == null || f.acc > 35) { if (!T.fix && f.acc < 500) T.fix = f; return; }
+  T.fix = f;
+  if (T.state !== 'recording') { T.spd = Math.max(f.speed ?? 0, 0); return; }
+  let v = f.speed;
+  if (T.lastRec) {
+    const dt = (f.t - T.lastRec.t) / 1000; if (dt <= 0) return;
+    const d = hav(T.lastRec, f);
+    if (v == null || v < 0) v = d / dt;
+    if (d / dt > 40) return;
+    if (v > 0.8) { T.dist += d; T.moving += Math.min(dt, 10); T.lastMove = f.t; addPt(f, v); }
+  } else { if (v == null || v < 0) v = 0; addPt(f, v); }
+  T.lastRec = f;
+  T.spd = T.spd * 0.3 + Math.max(v, 0) * 0.7;
+  if (f.acc <= 20 && v < 30 && v > T.max) T.max = v;
+  if (f.alt != null && (f.vacc == null || f.vacc < 20)) {
+    if (T.eRef == null) T.eRef = f.alt;
+    else if (f.alt > T.eRef + 3) { T.climb += f.alt - T.eRef; T.eRef = f.alt; }
+    else if (f.alt < T.eRef) T.eRef = f.alt;
+  }
+  if (T.dist >= T.next) {
+    const n = Math.round(T.dist / (S.metric ? 1000 : MI));
+    T.next += S.metric ? 1000 : MI;
+    say(`${n} ${S.metric ? 'kilometers' : 'miles'}. Time ${Math.floor(T.moving / 60)} minutes. Average speed ${U.spd(avg())} ${S.metric ? 'kilometers' : 'miles'} per hour.`);
+  }
+}
+function addPt(f, v) { T.pts.push({lat: f.lat, lon: f.lon, alt: f.alt, v, t: f.t}); if (line) line.addLatLng([f.lat, f.lon]); }
+
+function start(isDemo) {
+  if (!isDemo && gps !== 'ok') { askDemo(); return; }
+  reset();
+  if (isDemo) startDemo();
+  T.state = 'recording'; T.start = clock(); T.segStart = clock(); T.next = S.metric ? 1000 : MI;
+  if (line) line.setLatLngs([]);
+  follow = true; wakeOn(); say('Ride started.'); renderCtl(); tick();
+}
+function pause() { T.acc += (clock() - T.segStart) / 1000; T.segStart = null; T.lastRec = null; T.spd = 0; T.state = 'paused'; say('Paused.'); renderCtl(); tick(); }
+function resume() { T.segStart = clock(); T.state = 'recording'; say('Resumed.'); renderCtl(); tick(); }
+function finish(keep) {
+  if (T.state === 'recording' && T.segStart) T.acc += (clock() - T.segStart) / 1000;
+  T.segStart = null;
+  let r = null;
+  if (keep && T.dist >= 20 && T.pts.length >= 2) {
+    r = {id: Date.now().toString(36), name: rideName(T.start) + (demo ? ' (demo)' : ''), start: T.start, end: clock(),
+      dist: T.dist, moving: T.moving, elapsed: T.acc, max: T.max, climb: T.climb, kcal: kcal(T.dist, T.moving),
+      pts: T.pts.map(p => [+p.lat.toFixed(6), +p.lon.toFixed(6), p.alt == null ? null : Math.round(p.alt * 10) / 10, Math.round(p.v * 100) / 100, p.t])};
+    rides.unshift(r); saveR();
+  } else if (keep) toast('Too short to save. Ride a little further!');
+  T.state = 'idle'; reset(); stopDemo(); wakeOff();
+  if (line) line.setLatLngs([]);
+  renderCtl(); tick();
+  if (r) openDetail(r.id);
+}
+
+/* ---------- GPS ---------- */
+let gps = 'wait';
+let framed = false; try { framed = window.self !== window.top; } catch (e) { framed = true; }
+function gpsOn() {
+  if (!navigator.geolocation) { gps = 'none'; renderGps(); return; }
+  try {
+    navigator.geolocation.watchPosition(p => {
+      if (demo) return;
+      const c = p.coords; gps = 'ok';
+      process({lat: c.latitude, lon: c.longitude, alt: c.altitude, acc: c.accuracy, vacc: c.altitudeAccuracy, speed: c.speed, t: p.timestamp});
+      renderGps(); mapFix(); tick();
+    }, e => { if (gps !== 'ok') { gps = e.code === 1 ? (framed ? 'none' : 'denied') : 'error'; renderGps(); } },
+    {enableHighAccuracy: true, maximumAge: 0, timeout: 20000});
+  } catch (e) { gps = 'none'; renderGps(); }
+}
+function renderGps() {
+  const m = $('#gpsmsg');
+  if (gps === 'ok' || demo) { m.hidden = true; return; }
+  const txt = {
+    wait: '', denied: 'Location is blocked. Allow location for this site in your browser settings, or try a demo ride.',
+    error: "Can't get a GPS fix. Step outside with a clear view of the sky, or try a demo ride.",
+    none: "GPS isn't available in this view. Open Velo from its own web address, or try a demo ride."
+  }[gps];
+  m.hidden = !txt; m.textContent = txt;
+}
+
+/* ---------- demo ride (simulated GPS, 10× speed) ---------- */
+let demo = false, demoTimer = null, demoT = 0, th = 0, sec = 0;
+function startDemo() {
+  demo = true; demoT = Date.now(); clock = () => demoT; th = 0; sec = 0;
+  const c = T.fix ? {lat: T.fix.lat, lon: T.fix.lon} : {lat: 52.3584, lon: 4.8681};
+  const R = 1600, k = 111320;
+  demoTimer = setInterval(() => {
+    demoT += 1000;
+    if (T.state !== 'recording') { tick(); return; }
+    sec++;
+    const stopped = sec > 150 && sec < 168;
+    const v = stopped ? 0 : 7.2 + 2.2 * Math.sin(sec / 37) + 0.8 * Math.sin(sec / 9);
+    th += v / R;
+    const r = R * (1 + 0.22 * Math.sin(3 * th));
+    const lat = c.lat + (r * Math.sin(th)) / k, lon = c.lon + (r * (Math.cos(th) - 1)) / (k * Math.cos(c.lat * Math.PI / 180));
+    process({lat, lon, alt: 12 + 18 * Math.sin(2 * th) + 6 * Math.sin(5 * th), acc: 5, vacc: 4, speed: v, t: demoT});
+    mapFix(); tick();
+  }, 100);
+  renderGps();
+}
+function stopDemo() { clearInterval(demoTimer); demoTimer = null; if (demo) { demo = false; clock = () => Date.now(); } renderGps(); }
+
+/* ---------- wake lock ---------- */
+let wl = null;
+async function wakeOn() { if (!S.wake || !('wakeLock' in navigator)) return; try { wl = await navigator.wakeLock.request('screen'); } catch (e) {} }
+function wakeOff() { try { wl && wl.release(); } catch (e) {} wl = null; }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && T.state !== 'idle') wakeOn(); });
+
+/* ---------- map ---------- */
+let map = null, line = null, dot = null, follow = true;
+const tiles = () => L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap'});
+if (!window.L) document.querySelectorAll('.mapbox,.dmapbox').forEach(e => e.classList.add('nomap'));
+if (window.L) {
+  map = L.map('map', {zoomControl: false}).setView([52.3584, 4.8681], 14);
+  tiles().addTo(map);
+  line = L.polyline([], {color: '#ff5a1f', weight: 6, lineCap: 'round', lineJoin: 'round'}).addTo(map);
+  map.on('dragstart', () => { follow = false; $('#follow').classList.remove('follow'); });
+}
+function mapFix() {
+  if (!map) { drawSvgMap($('#msvg'), livePts(), true); return; }
+  if (!T.fix) return;
+  const ll = [T.fix.lat, T.fix.lon];
+  if (!dot) {
+    dot = L.circleMarker(ll, {radius: 9, color: '#fff', weight: 3, fillColor: '#ff5a1f', fillOpacity: 1}).addTo(map);
+    map.setView(ll, 16);
+  } else dot.setLatLng(ll);
+  if (follow) map.panTo(ll, {animate: !demo});
+}
+$('#follow').onclick = () => { follow = true; $('#follow').classList.add('follow'); mapFix(); };
+
+/* ---------- ride screen ---------- */
+const set = (id, v) => { const e = document.getElementById(id); if (e.textContent !== v) e.textContent = v; };
+function tick() {
+  if (T.state === 'recording') {
+    if (!demo && T.fix && clock() - T.fix.t > 5000) T.spd = 0;
+    const stoppedFor = (clock() - (T.lastMove ?? T.start)) / 1000;
+    T.auto = elapsed() > 5 && stoppedFor > 5;
+  } else T.auto = false;
+  set('vSpd', U.spd(T.spd)); set('vDist', U.dist(T.dist)); set('vTime', U.time(T.moving));
+  set('vAvg', U.spd(avg())); set('vMax', U.spd(T.max)); set('vClimb', U.ele(T.climb)); set('vCal', Math.round(kcal(T.dist, T.moving)) + '');
+  const st = $('#status');
+  const [cls, txt] = T.state === 'paused' ? ['chip pau', 'Paused'] : T.auto ? ['chip auto', 'Auto-paused']
+    : T.state === 'recording' ? ['chip rec', demo ? '● Demo ride' : '● Recording']
+    : gps === 'ok' ? ['chip', 'GPS ready'] : gps === 'wait' ? ['chip', 'Finding GPS…'] : ['chip', 'No GPS'];
+  st.className = cls; st.textContent = txt;
+}
+function units() {
+  set('uSpd', U.su()); set('uDist', U.du()); set('uEle', U.eu());
+  document.querySelectorAll('.uS').forEach(e => e.textContent = U.su());
+}
+function renderCtl() {
+  const c = $('#ctl');
+  const play = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg>';
+  if (T.state === 'idle') c.innerHTML = `<button class="big" id="bStart" type="button">${play}Start ride</button><button class="big ghost" id="bDemo" type="button">Demo</button>`;
+  else if (T.state === 'recording') c.innerHTML = '<button class="big grey" id="bPause" type="button"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>Pause</button>';
+  else c.innerHTML = `<button class="big" id="bResume" type="button">${play}Resume</button><button class="big go" id="bFinish" type="button">Finish</button>`;
+}
+$('#ctl').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'bStart') start(false); else if (b.id === 'bDemo') start(true);
+  else if (b.id === 'bPause') pause(); else if (b.id === 'bResume') resume(); else if (b.id === 'bFinish') askFinish();
+};
+
+/* ---------- sheets ---------- */
+function sheet(html, handlers) {
+  $('#sheet').innerHTML = html; $('#scrim').classList.add('on');
+  $('#sheet').onclick = e => { const b = e.target.closest('button'); if (!b) return; closeSheet(); handlers[b.dataset.a] && handlers[b.dataset.a](); };
+}
+function closeSheet() { $('#scrim').classList.remove('on'); }
+$('#scrim').onclick = e => { if (e.target.id === 'scrim') closeSheet(); };
+function askFinish() {
+  sheet(`<h2 style="text-align:center;margin:4px 0">Finish your ride?</h2><p class="mute" style="text-align:center;margin:0 0 6px">${U.dist(T.dist)} ${U.du()} in ${U.time(T.moving)}</p>
+    <button class="big go" data-a="save" type="button">Save ride</button><button class="big grey" data-a="drop" type="button">Discard</button>
+    <button class="big ghost" data-a="x" type="button" style="padding:0">Keep riding</button>`,
+    {save: () => finish(true), drop: () => finish(false)});
+}
+function askDemo() {
+  sheet(`<h2 style="text-align:center;margin:4px 0">No GPS signal yet</h2><p class="mute" style="text-align:center;margin:0 0 6px">${gps === 'wait' ? 'Still looking for your position. Give it a few seconds outside.' : esc($('#gpsmsg').textContent)}</p>
+    <button class="big" data-a="demo" type="button">Try a demo ride</button><button class="big ghost" data-a="x" type="button" style="padding:0">Cancel</button>`,
+    {demo: () => start(true)});
+}
+
+/* ---------- Apple Music ---------- */
+function embedUrl(link) {
+  try { const u = new URL(link.trim()); if (u.hostname !== 'music.apple.com') return null; return 'https://embed.music.apple.com' + u.pathname + u.search; }
+  catch (e) { return null; }
+}
+const note = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M9 18V5l12-2v13" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>';
+function renderMusic() {
+  const m = $('#music'), src = S.music && embedUrl(S.music);
+  if (src) {
+    m.innerHTML = `<iframe title="Apple Music player" allow="autoplay *; encrypted-media *; clipboard-write" sandbox="allow-forms allow-popups allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation-by-user-activation" src="${esc(src)}"></iframe>
+      <div class="mrow"><span class="mtxt"><span>Plays here, or use the Music app and Control Center</span></span><button class="lnk" id="mChange" type="button">Change</button></div>`;
+  } else {
+    m.innerHTML = `<div class="mrow"><span class="mart">${note}</span><span class="mtxt"><b>Apple Music</b><span>Paste a playlist link to ride with it</span></span>
+      <a class="lnk" href="https://music.apple.com" target="_blank" rel="noopener">Open</a></div>
+      <div class="mrow"><input id="mIn" class="inp" type="url" placeholder="https://music.apple.com/…" aria-label="Apple Music link"><button class="btn pri" id="mGo" type="button">Add</button></div>`;
+  }
+}
+$('#music').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'mChange') { S.music = ''; saveS(); renderMusic(); syncPrefs(); }
+  if (b.id === 'mGo') setMusic($('#mIn').value);
+};
+function setMusic(v) {
+  if (v && !embedUrl(v)) { toast('That isn’t an Apple Music link (music.apple.com/…)'); return; }
+  S.music = v.trim(); saveS(); renderMusic(); syncPrefs();
+  if (v) toast('Music added to your Ride screen');
+}
+
+/* ---------- route drawing ---------- */
+function fit(pts, W, H, pad, max = 200) {
+  if (!pts.length) return [];
+  const step = Math.max(1, Math.floor(pts.length / max)), p = pts.filter((_, i) => i % step === 0 || i === pts.length - 1);
+  const k = Math.cos(p[0][0] * Math.PI / 180), xs = p.map(q => q[1] * k), ys = p.map(q => q[0]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const sx = Math.max(x1 - x0, 1e-9), sy = Math.max(y1 - y0, 1e-9), sc = Math.min((W - 2 * pad) / sx, (H - 2 * pad) / sy);
+  const ox = (W - sx * sc) / 2, oy = (H - sy * sc) / 2;
+  return p.map((q, i) => [ox + (xs[i] - x0) * sc, oy + (y1 - ys[i]) * sc]);
+}
+const pathOf = xy => xy.map((q, i) => `${i ? 'L' : 'M'}${q[0].toFixed(1)},${q[1].toFixed(1)}`).join('');
+function routePath(pts, W, H, pad) { return pts.length < 2 ? '' : pathOf(fit(pts, W, H, pad)); }
+// Drawn map for when the map library can't load (offline, blocked network).
+function drawSvgMap(svg, pts, live) {
+  const W = svg.clientWidth, H = svg.clientHeight; if (!W || !H) return;
+  const xy = fit(pts, W, H, 48, 600);
+  const dot = (q, fill) => `<circle cx="${q[0]}" cy="${q[1]}" r="9" fill="${fill}" stroke="#fff" stroke-width="3"/>`;
+  svg.innerHTML = (xy.length > 1 ? `<path d="${pathOf(xy)}" fill="none" stroke="#ff5a1f" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>` : '')
+    + (!live && xy.length ? dot(xy[0], '#1f9d55') : '')
+    + (xy.length ? dot(xy[xy.length - 1], live ? '#ff5a1f' : '#16130f') : live && T.fix ? dot([W / 2, H / 2], '#ff5a1f') : '');
+}
+const livePts = () => T.pts.map(p => [p.lat, p.lon]);
+
+/* ---------- activities ---------- */
+function renderList() {
+  const el = $('#list');
+  if (!rides.length) {
+    el.innerHTML = `<div class="empty"><svg viewBox="0 0 120 80" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><circle cx="28" cy="52" r="20"/><circle cx="92" cy="52" r="20"/><path d="M28 52 46 22h34l12 30M46 22l14 30 20-30M40 12h14"/></svg>
+      <h2>No rides yet</h2><p class="mute">Hit Start on the Ride screen, or take a demo ride to see how it works.</p></div>`;
+    return;
+  }
+  el.innerHTML = rides.map(r => `<button class="row" data-id="${esc(r.id)}" type="button">
+      <svg class="thumb" viewBox="0 0 68 68"><path d="${routePath(r.pts, 68, 68, 10)}" fill="none" stroke="#ff5a1f" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span style="flex:1"><span class="rt">${esc(r.name)}</span><br><span class="mute" style="font-size:14px">${new Date(r.start).toLocaleString([], {weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'})}</span>
+      <span class="rs"><span><b class="num">${U.dist(r.dist)}</b> ${U.du()}</span><span><b class="num">${U.time(r.moving)}</b></span><span><b class="num">${U.spd(r.moving ? r.dist / r.moving : 0)}</b> ${U.su()}</span></span></span>
+    </button>`).join('');
+}
+$('#list').onclick = e => { const b = e.target.closest('.row'); if (b) openDetail(b.dataset.id); };
+
+/* ---------- detail ---------- */
+let cur = null, dmap = null, dlayer = null;
+function openDetail(id) {
+  cur = rides.find(r => r.id === id); if (!cur) return;
+  $('#detail').classList.add('on'); $('#detail').scrollTop = 0;
+  $('#dName').value = cur.name;
+  $('#dDate').textContent = new Date(cur.start).toLocaleString([], {dateStyle: 'full', timeStyle: 'short'});
+  const st = [['Distance', U.dist(cur.dist), U.du()], ['Moving time', U.time(cur.moving), ''], ['Avg speed', U.spd(cur.moving ? cur.dist / cur.moving : 0), U.su()],
+    ['Max speed', U.spd(cur.max), U.su()], ['Elevation gain', U.ele(cur.climb), U.eu()], ['Calories', Math.round(cur.kcal) + '', 'kcal'],
+    ['Elapsed time', U.time(cur.elapsed), ''], ['Finished', new Date(cur.end).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}), '']];
+  $('#dStats').innerHTML = st.map(([l, v, u]) => `<div><span class="lab">${l}</span><span class="num">${esc(v)}${u ? ` <small class="lab">${u}</small>` : ''}</span></div>`).join('');
+  if (window.L) {
+    if (!dmap) { dmap = L.map('dmap', {zoomControl: false, attributionControl: true}); tiles().addTo(dmap); }
+    dmap.invalidateSize();
+    if (dlayer) dlayer.remove();
+    const ll = cur.pts.map(p => [p[0], p[1]]);
+    dlayer = L.layerGroup([
+      L.polyline(ll, {color: '#ff5a1f', weight: 5, lineCap: 'round', lineJoin: 'round'}),
+      L.circleMarker(ll[0], {radius: 8, color: '#fff', weight: 3, fillColor: '#1f9d55', fillOpacity: 1}),
+      L.circleMarker(ll[ll.length - 1], {radius: 8, color: '#fff', weight: 3, fillColor: '#16130f', fillOpacity: 1})
+    ]).addTo(dmap);
+    dmap.fitBounds(L.latLngBounds(ll), {padding: [24, 24]});
+  } else drawSvgMap($('#dsvg'), cur.pts, false);
+  // chart series: cumulative distance, smoothed speed & altitude
+  const p = cur.pts, xs = [0];
+  for (let i = 1; i < p.length; i++) xs.push(xs[i - 1] + hav({lat: p[i - 1][0], lon: p[i - 1][1]}, {lat: p[i][0], lon: p[i][1]}));
+  const step = Math.max(1, Math.floor(p.length / 220)), w = Math.max(2, step), sp = [], el = [];
+  for (let i = 0; i < p.length; i += step) {
+    const sl = p.slice(Math.max(0, i - w), Math.min(p.length, i + w + 1)), x = S.metric ? xs[i] / 1000 : xs[i] / MI;
+    sp.push([x, U.spdV(sl.reduce((a, q) => a + q[3], 0) / sl.length)]);
+    const alts = sl.filter(q => q[2] != null);
+    if (alts.length) el.push([x, U.eleV(alts.reduce((a, q) => a + q[2], 0) / alts.length)]);
+  }
+  setChart($('#cSpd'), {pts: sp, zero: true, unit: U.su(), color: '#ff5a1f'});
+  setChart($('#cEle'), {pts: el, zero: false, unit: U.eu(), color: '#2f9e63'});
+}
+function closeDetail() { $('#detail').classList.remove('on'); cur = null; }
+$('#dBack').onclick = closeDetail;
+$('#dName').onchange = () => { if (!cur) return; const v = $('#dName').value.trim(); if (v) { cur.name = v; saveR(); renderList(); } };
+$('#dDel').onclick = () => sheet(`<h2 style="text-align:center;margin:4px 0">Delete this ride?</h2><p class="mute" style="text-align:center;margin:0 0 6px">This can’t be undone.</p>
+  <button class="big" style="background:#d1242f" data-a="del" type="button">Delete ride</button><button class="big ghost" data-a="x" type="button" style="padding:0">Cancel</button>`,
+  {del: () => { rides = rides.filter(r => r !== cur); saveR(); closeDetail(); renderList(); renderProg(); toast('Ride deleted'); }});
+
+function gpx(r) {
+  const iso = t => new Date(t).toISOString(), n = esc(r.name);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Velo" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><name>${n}</name><time>${iso(r.start)}</time></metadata>\n<trk><name>${n}</name><type>cycling</type><trkseg>\n`
+    + r.pts.map(p => `<trkpt lat="${p[0]}" lon="${p[1]}">${p[2] != null ? `<ele>${p[2]}</ele>` : ''}<time>${iso(p[4])}</time></trkpt>`).join('\n')
+    + '\n</trkseg></trk>\n</gpx>\n';
+}
+$('#dGpx').onclick = async () => {
+  if (!cur) return;
+  const name = cur.name.replace(/[^\w]+/g, '-').replace(/^-|-$/g, '') || 'Ride';
+  const file = new File([gpx(cur)], name + '.gpx', {type: 'application/gpx+xml'});
+  try { if (navigator.canShare && navigator.canShare({files: [file]})) { await navigator.share({files: [file], title: cur.name}); return; } } catch (e) { if (e.name === 'AbortError') return; }
+  try { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); toast('GPX downloaded. Upload it to Strava or Komoot.'); }
+  catch (e) { toast('Download blocked here. Use Copy GPX.'); }
+};
+$('#dCopy').onclick = async () => { if (!cur) return; try { await navigator.clipboard.writeText(gpx(cur)); toast('GPX copied'); } catch (e) { toast('Copy was blocked'); } };
+
+/* ---------- charts ---------- */
+const charts = new Map();
+const chartRO = new ResizeObserver(es => es.forEach(e => drawChart(e.target)));
+function setChart(svg, d) { charts.set(svg, d); chartRO.observe(svg); drawChart(svg); }
+function nice(min, max, n) {
+  const raw = (max - min) / n || 1, mag = 10 ** Math.floor(Math.log10(raw)), f = raw / mag;
+  const step = (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * mag, out = [];
+  for (let v = Math.ceil(min / step) * step; v <= max + 1e-9; v += step) out.push(+v.toFixed(6));
+  return out;
+}
+function drawChart(svg) {
+  const d = charts.get(svg), W = svg.clientWidth, H = svg.clientHeight;
+  if (!d || !W || !H) return;
+  if (d.pts.length < 2) { svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle">Not enough data</text>`; return; }
+  const ml = 40, mr = 8, mt = 10, mb = 24, iw = W - ml - mr, ih = H - mt - mb;
+  const xMax = d.pts[d.pts.length - 1][0] || 1, ys = d.pts.map(q => q[1]);
+  let y0 = d.zero ? 0 : Math.min(...ys), y1 = Math.max(...ys);
+  if (y1 - y0 < 1) { y1 += 1; if (!d.zero) y0 -= 1; }
+  const yt = nice(y0, y1, 3); y0 = Math.min(y0, yt[0]); y1 = Math.max(y1, yt[yt.length - 1]);
+  const X = x => ml + x / xMax * iw, Y = y => mt + ih - (y - y0) / (y1 - y0) * ih;
+  const line = d.pts.map((q, i) => `${i ? 'L' : 'M'}${X(q[0]).toFixed(1)},${Y(q[1]).toFixed(1)}`).join('');
+  const xt = nice(0, xMax, W < 520 ? 3 : 6), id = svg.id + 'g';
+  svg.innerHTML = `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${d.color}" stop-opacity=".4"/><stop offset="1" stop-color="${d.color}" stop-opacity="0"/></linearGradient></defs>`
+    + yt.map(v => `<line x1="${ml}" x2="${W - mr}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${ml - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`).join('')
+    + xt.map(v => `<text x="${X(v)}" y="${H - 6}" text-anchor="middle">${v}${v === xt[xt.length - 1] ? ' ' + U.du() : ''}</text>`).join('')
+    + `<path d="${line}L${X(xMax)},${mt + ih}L${ml},${mt + ih}Z" fill="url(#${id})"/><path d="${line}" fill="none" stroke="${d.color}" stroke-width="2.5" stroke-linejoin="round"/>`
+    + `<text x="${ml}" y="${mt + 2}" dx="4" dy="10">${d.unit}</text>`;
+}
+
+/* ---------- progress ---------- */
+function renderProg() {
+  const now = new Date(), day = (now.getDay() + 6) % 7;
+  const wk = new Date(now.getFullYear(), now.getMonth(), now.getDate() - day).getTime();
+  const mo = new Date(now.getFullYear(), now.getMonth(), 1).getTime(), yr = new Date(now.getFullYear(), 0, 1).getTime();
+  const tot = (title, list) => { const d = list.reduce((a, r) => a + r.dist, 0), t = list.reduce((a, r) => a + r.moving, 0), c = list.reduce((a, r) => a + r.climb, 0);
+    return `<div class="card"><h2>${title}</h2><div class="tot"><div><span class="num">${list.length}</span><span class="lab">Rides</span></div><div><span class="num">${U.dist(d)}</span><span class="lab">${U.du()}</span></div><div><span class="num">${U.time(t)}</span><span class="lab">Time</span></div><div><span class="num">${U.ele(c)}</span><span class="lab">${U.eu()} climbed</span></div></div></div>`; };
+  const weeks = [];
+  for (let i = 11; i >= 0; i--) { const s = wk - i * 7 * 864e5, e = s + 7 * 864e5; weeks.push({s, d: rides.filter(r => r.start >= s && r.start < e).reduce((a, r) => a + r.dist, 0)}); }
+  const top = Math.max(...weeks.map(w => w.d), 1);
+  const best = (f, cond = () => true) => rides.filter(cond).reduce((b, r) => !b || f(r) > f(b) ? r : b, null);
+  const recs = [['Longest ride', best(r => r.dist), r => `${U.dist(r.dist)} ${U.du()}`], ['Fastest average', best(r => r.dist / (r.moving || 1), r => r.dist > 1000), r => `${U.spd(r.dist / r.moving)} ${U.su()}`],
+    ['Top speed', best(r => r.max), r => `${U.spd(r.max)} ${U.su()}`], ['Biggest climb', best(r => r.climb), r => `${U.ele(r.climb)} ${U.eu()}`], ['Longest time', best(r => r.moving), r => U.time(r.moving)]];
+  $('#prog').innerHTML = tot('This week', rides.filter(r => r.start >= wk))
+    + `<div class="card"><h2>Last 12 weeks <span class="mute" style="font-weight:500">· ${U.du()}</span></h2><div class="bars">${weeks.map((w, i) => `<div class="bar${i === 11 ? ' cur' : ''}" style="height:${(w.d / top * 100).toFixed(1)}%" title="${U.dist(w.d)} ${U.du()}"></div>`).join('')}</div>
+      <div class="bx">${weeks.map((w, i) => `<span>${i % 3 === 2 || i === 11 ? new Date(w.s).toLocaleDateString([], {month: 'short', day: 'numeric'}).replace(' ', ' ') : ''}</span>`).join('')}</div></div>`
+    + tot('This month', rides.filter(r => r.start >= mo)) + tot('This year', rides.filter(r => r.start >= yr)) + tot('All time', rides)
+    + `<div class="card"><h2>Personal records</h2>${rides.length ? recs.filter(x => x[1]).map(([l, r, f]) => `<div class="rec"><span><b>${l}</b><br><span class="mute" style="font-size:14px">${esc(r.name)} · ${new Date(r.start).toLocaleDateString([], {month: 'short', day: 'numeric'})}</span></span><span class="num">${esc(f(r))}</span></div>`).join('') : '<p class="mute" style="margin:0">Your best efforts will show up here after your first ride.</p>'}</div>`;
+}
+
+/* ---------- settings ---------- */
+function syncPrefs() {
+  $('#uKm').setAttribute('aria-pressed', S.metric); $('#uMi').setAttribute('aria-pressed', !S.metric);
+  $('#weight').value = Math.round(S.metric ? S.weight : S.weight * 2.20462); $('#wu').textContent = S.metric ? 'kg' : 'lb';
+  $('#vu').textContent = S.metric ? 'km' : 'mile'; $('#voice').checked = S.voice; $('#wake').checked = S.wake; $('#mlink').value = S.music;
+}
+function setUnits(m) { S.metric = m; saveS(); syncPrefs(); units(); tick(); renderList(); renderProg(); }
+$('#uKm').onclick = () => setUnits(true); $('#uMi').onclick = () => setUnits(false);
+$('#weight').onchange = () => { const v = parseFloat($('#weight').value); if (v > 0) { S.weight = S.metric ? v : v / 2.20462; saveS(); } syncPrefs(); };
+$('#voice').onchange = () => { S.voice = $('#voice').checked; saveS(); };
+$('#wake').onchange = () => { S.wake = $('#wake').checked; saveS(); if (!S.wake) wakeOff(); else if (T.state !== 'idle') wakeOn(); };
+$('#mlink').onchange = () => setMusic($('#mlink').value);
+$('#copyAll').onclick = async () => { try { await navigator.clipboard.writeText(JSON.stringify(rides)); toast(`${rides.length} rides copied`); } catch (e) { toast('Copy was blocked'); } };
+$('#wipe').onclick = () => sheet(`<h2 style="text-align:center;margin:4px 0">Delete all ${rides.length} rides?</h2><p class="mute" style="text-align:center;margin:0 0 6px">This can’t be undone.</p>
+  <button class="big" style="background:#d1242f" data-a="del" type="button">Delete everything</button><button class="big ghost" data-a="x" type="button" style="padding:0">Cancel</button>`,
+  {del: () => { rides = []; saveR(); renderList(); renderProg(); toast('All rides deleted'); }});
+
+/* ---------- navigation ---------- */
+const views = ['ride', 'activities', 'progress', 'prefs'];
+function show(v) {
+  if (!views.includes(v)) v = 'ride';
+  views.forEach(x => document.getElementById(x).classList.toggle('on', x === v));
+  document.querySelectorAll('.tabs button').forEach(b => b.dataset.v === v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  if (v === 'ride') setTimeout(() => map ? map.invalidateSize() : mapFix(), 0);
+  if (v === 'activities') renderList();
+  if (v === 'progress') renderProg();
+}
+document.querySelector('.tabs').onclick = e => { const b = e.target.closest('button'); if (!b) return; closeDetail(); if (location.hash !== '#' + b.dataset.v) location.hash = b.dataset.v; else show(b.dataset.v); };
+window.addEventListener('hashchange', () => show(location.hash.slice(1)));
+window.addEventListener('resize', () => { if (map) map.invalidateSize(); else mapFix(); if (cur && !window.L) drawSvgMap($('#dsvg'), cur.pts, false); });
+
+/* ---------- boot ---------- */
+units(); syncPrefs(); renderCtl(); renderMusic(); renderList(); renderProg(); show(location.hash.slice(1)); tick();
+setInterval(() => { if (!demo) tick(); }, 1000);
+gpsOn();
+setTimeout(() => { if (gps === 'wait') { gps = 'error'; renderGps(); tick(); } }, 25000);
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>
