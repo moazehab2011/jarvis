@@ -574,6 +574,7 @@ $('#dGpx').onclick = async () => {
   const name = cur.name.replace(/[^\w]+/g, '-').replace(/^-|-$/g, '') || 'Ride';
   const file = new File([gpx(cur)], name + '.gpx', {type: 'application/gpx+xml'});
   try { if (navigator.canShare && navigator.canShare({files: [file]})) { await navigator.share({files: [file], title: cur.name}); return; } } catch (e) { if (e.name === 'AbortError') return; }
+  if (framed) { toast('Downloads don’t work in this preview. Use Copy GPX.'); return; }
   try { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); toast('GPX downloaded. Upload it to Strava or Komoot.'); }
   catch (e) { toast('Download blocked here. Use Copy GPX.'); }
 };
