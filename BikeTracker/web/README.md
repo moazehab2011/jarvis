@@ -9,7 +9,16 @@ ride history with speed and elevation charts, GPX export (for Strava, Komoot and
 weekly progress and personal records. An Apple Music player plays a playlist you paste in.
 There's also a **Demo** button that simulates a ride.
 
-## Put it online
+## Open it in Safari
+
+Live link (open it in **Safari** on your iPhone):
+
+https://rawcdn.githack.com/moazehab2011/jarvis/60e96bbecd4c89216c25be90535bbb96cfbe5ce1/BikeTracker/web/index.html
+
+Then tap **Share** → **Add to Home Screen**. This link always shows this exact version.
+After an update, ask for the new link.
+
+## Put it online yourself
 
 It's a static site, so just these files. GPS only works over **https**.
 
