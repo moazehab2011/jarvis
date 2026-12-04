@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+		<string>audio</string>
+	</array>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Velo uses your location to map your ride and measure speed and distance.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Velo keeps tracking your ride while your phone is locked in your pocket.</string>
+	<key>NSAppleMusicUsageDescription</key>
+	<string>Velo shows what's playing and lets you control Apple Music during your ride.</string>
+</dict>
+</plist>
